@@ -121,14 +121,58 @@ def test_model_benchmark_endpoint():
     assert data["Track_B_Vision_Transformer"]["auc_roc"] > 0.70
 
 
-def test_verify_demo_multi_track():
+def _prepare_demo_transaction(synthetic_signatures, monkeypatch) -> str:
+    """Use DEMO-TXN-CHEQUE-101 when CEDAR samples exist; otherwise provision synthetic PNGs."""
+    cedar_sub = Path("data/raw/signatures/full_org/original_46_2.png")
+    cedar_ref = Path("data/raw/signatures/full_org/original_46_1.png")
+    if cedar_ref.exists() and cedar_sub.exists():
+        return "DEMO-TXN-CHEQUE-101"
+
+    from services.verification_service import BankingVerificationService
+
+    cust_ref = f"TEST-DEMO-CUST-{uuid.uuid4().hex[:6].upper()}"
+    with open(synthetic_signatures["ref_1"], "rb") as f:
+        res_enroll = client.post(
+            "/api/v1/signatures/enroll",
+            data={"customer_reference": cust_ref},
+            files={"signature_file": ("ref_1.png", io.BytesIO(f.read()), "image/png")},
+        )
+    assert res_enroll.status_code == 200, res_enroll.text
+
+    txn_ref = f"TEST-DEMO-TXN-{uuid.uuid4().hex[:6].upper()}"
+    res_txn = client.post(
+        "/api/v1/transactions",
+        json={
+            "account_reference": f"ACC-{cust_ref}",
+            "transaction_reference": txn_ref,
+            "transaction_type": "CHEQUE",
+            "amount": 3500.0,
+            "currency": "USD",
+        },
+    )
+    assert res_txn.status_code == 200, res_txn.text
+
+    orig_verify = BankingVerificationService.verify_transaction
+
+    def _verify_with_synthetic_sub(self, transaction_reference, submitted_signature_path, *args, **kwargs):
+        if not Path(submitted_signature_path).exists():
+            key = "forged" if "forg" in str(submitted_signature_path) else "ref_2"
+            submitted_signature_path = str(synthetic_signatures[key])
+        return orig_verify(self, transaction_reference, submitted_signature_path, *args, **kwargs)
+
+    monkeypatch.setattr(BankingVerificationService, "verify_transaction", _verify_with_synthetic_sub)
+    return txn_ref
+
+
+def test_verify_demo_multi_track(synthetic_signatures, monkeypatch):
     """Verify demo verification with Dual-Track models (Transformer production default, Sklearn baseline)."""
+    txn_ref = _prepare_demo_transaction(synthetic_signatures, monkeypatch)
     for track in ["transformer", "sklearn"]:
         res = client.post("/api/v1/verifications/verify-demo", json={
             "amount": 3500.0,
             "transaction_type": "CHEQUE",
             "sample_type": "genuine",
-            "transaction_reference": "DEMO-TXN-CHEQUE-101",
+            "transaction_reference": txn_ref,
             "model_track": track
         })
         assert res.status_code == 200
@@ -138,13 +182,14 @@ def test_verify_demo_multi_track():
         assert 0.0 <= data["similarity_score"] <= 1.0
 
 
-def test_get_verification_by_id():
+def test_get_verification_by_id(synthetic_signatures, monkeypatch):
+    txn_ref = _prepare_demo_transaction(synthetic_signatures, monkeypatch)
     # 1. Trigger verification
     res_v = client.post("/api/v1/verifications/verify-demo", json={
         "amount": 2000.0,
         "transaction_type": "CHEQUE",
         "sample_type": "genuine",
-        "transaction_reference": "DEMO-TXN-CHEQUE-101"
+        "transaction_reference": txn_ref
     })
     assert res_v.status_code == 200
     verif_id = res_v.json()["verification_id"]

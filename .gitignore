@@ -4,9 +4,24 @@ __pycache__/
 *$py.class
 *.so
 .env
+.venv/
 venv/
 env/
 .pytest_cache/
+*.egg-info/
+.coverage
+htmlcov/
+*.log
+
+# Model Checkpoints & Binary Artifacts (prevent untracked large binary staging)
+*.pt
+*.pth
+*.pkl
+*.joblib
+*.safetensors
+*.h5
+*.onnx
+*.parquet
 
 # Large binary datasets & images (keep structure and pairs)
 data/raw/
@@ -14,6 +29,9 @@ data/processed/
 *.zip
 *.rar
 *.tar.gz
+*.7z
+*.pptx
+*.docx
 
 # Retain metadata and pairs
 !data/metadata/
