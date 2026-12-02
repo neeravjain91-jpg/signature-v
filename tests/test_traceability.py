@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+from database.session import DB_URL
 from database.models import (
     Customer, Account, Transaction, VerificationAttempt,
     RiskAssessment, ManualReview, AuditLog, ModelVersion, Signature
@@ -15,8 +16,7 @@ from database.models import (
 
 
 def test_verification_traceability():
-    db_path = "sqlite:///database/banking_system_demo.db"
-    engine = create_engine(db_path)
+    engine = create_engine(DB_URL)
     session = Session(engine)
 
     print("[*] Testing Verification Traceability on Seeded Data...")
