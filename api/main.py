@@ -47,7 +47,8 @@ from api.auth import (
 
 from database.session import get_db, engine
 
-EVAL_BENCHMARK_PATH = Path("artifacts/evaluation/vmake_test_evaluation.json")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+EVAL_BENCHMARK_PATH = PROJECT_ROOT / "artifacts" / "evaluation" / "vmake_test_evaluation.json"
 
 app = FastAPI(
     title="SIGNATURE VMAKE — Intelligent Signature Verification Platform",
@@ -101,13 +102,13 @@ class VerifyDemoRequest(BaseModel):
 # =============================================================================
 # FRONTEND MULTI-PAGE APPLICATION ROUTES & STATIC ASSET MOUNT
 # =============================================================================
-assets_path = Path("web/assets")
+assets_path = PROJECT_ROOT / "web" / "assets"
 if assets_path.exists():
     app.mount("/assets", StaticFiles(directory=str(assets_path)), name="assets")
 
 
 def _serve_page(filename: str) -> HTMLResponse:
-    html_path = Path("web") / filename
+    html_path = PROJECT_ROOT / "web" / filename
     if html_path.exists():
         with open(html_path, "r", encoding="utf-8") as f:
             return HTMLResponse(content=f.read())
@@ -199,8 +200,8 @@ def models_health():
     import time
     from ml.inference.verify_signature import get_model_verifier
 
-    sample_ref = "data/raw/signatures/full_org/original_46_1.png"
-    sample_sub = "data/raw/signatures/full_org/original_46_2.png"
+    sample_ref = str(PROJECT_ROOT / "data" / "raw" / "signatures" / "full_org" / "original_46_1.png")
+    sample_sub = str(PROJECT_ROOT / "data" / "raw" / "signatures" / "full_org" / "original_46_2.png")
     samples_exist = Path(sample_ref).exists() and Path(sample_sub).exists()
 
     candidate_checks = [
@@ -212,7 +213,7 @@ def models_health():
 
     models_status = {}
     for key, track_id, ckpt_str in candidate_checks:
-        ckpt_path = Path(ckpt_str)
+        ckpt_path = PROJECT_ROOT / ckpt_str
         if not ckpt_path.exists():
             models_status[key] = {"status": "unavailable", "reason": f"checkpoint missing at {ckpt_str}"}
             continue
@@ -256,11 +257,11 @@ def models_health():
 def serve_sample_image(type: str = Query("genuine_ref")):
     """Returns sample signature images for web studio visualizer."""
     if type == "genuine_ref":
-        p = Path("data/raw/signatures/full_org/original_46_1.png")
+        p = PROJECT_ROOT / "data" / "raw" / "signatures" / "full_org" / "original_46_1.png"
     elif type == "genuine_sub":
-        p = Path("data/raw/signatures/full_org/original_46_2.png")
+        p = PROJECT_ROOT / "data" / "raw" / "signatures" / "full_org" / "original_46_2.png"
     else:
-        p = Path("data/raw/signatures/full_forg/forgeries_46_1.png")
+        p = PROJECT_ROOT / "data" / "raw" / "signatures" / "full_forg" / "forgeries_46_1.png"
 
     if p.exists():
         return FileResponse(p, media_type="image/png")
@@ -460,11 +461,13 @@ def get_signature_image_endpoint(signature_id: str, db: Session = Depends(get_db
         raise HTTPException(status_code=404, detail="Signature specimen not found.")
 
     ref_path = Path(sig.storage_reference)
+    if not ref_path.is_absolute() and not ref_path.exists():
+        ref_path = PROJECT_ROOT / ref_path
     if ref_path.exists() and ref_path.is_file():
         return FileResponse(ref_path, media_type="image/png")
 
     # Fallback to local sample image if vault reference is symbolic/legacy
-    fallback_sample = Path("data/raw/signatures/full_org/original_46_1.png")
+    fallback_sample = PROJECT_ROOT / "data" / "raw" / "signatures" / "full_org" / "original_46_1.png"
     if fallback_sample.exists():
         return FileResponse(fallback_sample, media_type="image/png")
 
@@ -501,7 +504,6 @@ async def verify_signature(
     1. Direct Customer Verification (Mode 1: Single Reference, Mode 2: Multi-specimen Gallery)
     2. Cheque Transaction Verification with Multi-Factor Fraud Risk Engine
     """
-    service = BankingVerificationService(db_session=db)
     content = await submitted_signature.read()
     suffix = validate_uploaded_image(submitted_signature.filename, content)
 
@@ -510,6 +512,7 @@ async def verify_signature(
         tmp_path = tmp.name
 
     try:
+        service = BankingVerificationService(db_session=db)
         target_cust = (customer_reference or customer_id or "").strip()
         if target_cust:
             # Direct Customer Verification Workflow (Single Reference or Multi-Specimen Gallery)
@@ -536,6 +539,11 @@ async def verify_signature(
             )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Model artifact unavailable: {str(e)}"
+        )
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
@@ -544,21 +552,27 @@ async def verify_signature(
 @app.post("/api/v1/verifications/verify-demo", tags=["Module D: Signature Verification"])
 def verify_demo(payload: VerifyDemoRequest, db: Session = Depends(get_db)):
     """Interactive demo verification for testing live from the web dashboard."""
-    service = BankingVerificationService(db_session=db)
     # Use real test signature from disk (CEDAR writer 46)
     if payload.sample_type:
-        sample_sub = "data/raw/signatures/full_org/original_46_2.png" if payload.sample_type == "genuine" else "data/raw/signatures/full_forg/forgeries_46_1.png"
+        rel_sub = "data/raw/signatures/full_org/original_46_2.png" if payload.sample_type == "genuine" else "data/raw/signatures/full_forg/forgeries_46_1.png"
     else:
-        sample_sub = "data/raw/signatures/full_org/original_46_2.png" if payload.amount < 10000 else "data/raw/signatures/full_forg/forgeries_46_1.png"
+        rel_sub = "data/raw/signatures/full_org/original_46_2.png" if payload.amount < 10000 else "data/raw/signatures/full_forg/forgeries_46_1.png"
+    sample_sub = str(PROJECT_ROOT / rel_sub)
 
     txn_ref = payload.transaction_reference or "DEMO-TXN-CHEQUE-101"
     try:
+        service = BankingVerificationService(db_session=db)
         return service.verify_transaction(
             transaction_reference=txn_ref,
             submitted_signature_path=sample_sub,
             amount_override=payload.amount,
             transaction_type_override=payload.transaction_type,
             model_track=payload.model_track
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Model artifact unavailable: {str(e)}"
         )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

@@ -4,16 +4,32 @@ __pycache__/
 *$py.class
 *.so
 .env
+.venv/
 venv/
 env/
 .pytest_cache/
+*.egg-info/
+.coverage
+htmlcov/
+*.log
 
 # Large binary datasets & images (keep structure and pairs)
 data/raw/
 data/processed/
 *.zip
 *.rar
+*.7z
 *.tar.gz
+
+# Model checkpoints & binaries
+*.pt
+*.pth
+*.pkl
+*.joblib
+*.safetensors
+*.h5
+*.onnx
+*.parquet
 
 # Retain metadata and pairs
 !data/metadata/
@@ -33,5 +49,7 @@ Desktop.ini
 data/vault/
 scratch/
 *.pdf
+*.pptx
+*.docx
 synopsis_extracted.txt
 SYNAPSE_UI_REDESIGN_REPORT.md

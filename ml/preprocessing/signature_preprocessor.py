@@ -55,9 +55,15 @@ class SignaturePreprocessor:
     def load_image(self, image_input: Union[str, Path, np.ndarray, Image.Image]) -> np.ndarray:
         """Loads image into a standard numpy array."""
         if isinstance(image_input, (str, Path)):
-            path_str = str(image_input)
-            if not Path(path_str).exists():
-                raise FileNotFoundError(f"Signature image file not found: {path_str}")
+            path_obj = Path(image_input)
+            if not path_obj.is_absolute() and not path_obj.exists():
+                project_root = Path(__file__).resolve().parent.parent.parent
+                candidate = project_root / path_obj
+                if candidate.exists():
+                    path_obj = candidate
+            if not path_obj.exists():
+                raise FileNotFoundError(f"Signature image file not found: {image_input}")
+            path_str = str(path_obj)
             # Read image as grayscale or color
             img = cv2.imread(path_str, cv2.IMREAD_UNCHANGED)
             if img is None:

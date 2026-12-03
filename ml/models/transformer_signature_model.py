@@ -31,7 +31,7 @@ from transformers import ViTModel, ViTConfig, AutoImageProcessor
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from ml.models.model_interface import SignatureVerificationModel, VerificationOutput
+from ml.models.model_interface import SignatureVerificationModel, VerificationOutput, resolve_repo_path
 from ml.preprocessing.signature_preprocessor import SignaturePreprocessor
 
 
@@ -128,8 +128,9 @@ class VisionTransformerVerifier(SignatureVerificationModel):
         self.model = VisionTransformerSignatureNet(embedding_dim=256)
         self.preprocessor = SignaturePreprocessor(target_size=(224, 224), invert_colors=False)
 
-        if checkpoint_path and Path(checkpoint_path).exists():
-            ckpt = torch.load(checkpoint_path, map_location=self.device)
+        resolved_ckpt = resolve_repo_path(checkpoint_path)
+        if resolved_ckpt and resolved_ckpt.exists():
+            ckpt = torch.load(resolved_ckpt, map_location=self.device)
             if "model_state_dict" in ckpt:
                 self.model.load_state_dict(ckpt["model_state_dict"], strict=False)
             elif isinstance(ckpt, dict):

@@ -31,9 +31,13 @@ def hash_pw(pw: str) -> str:
     return hashlib.sha256(pw.encode()).hexdigest()
 
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
 def seed_database(db_url: str = None) -> Session:
     if db_url is None:
-        db_url = os.getenv("DATABASE_URL", "sqlite:///database/banking_system_demo.db")
+        default_sqlite_path = (BASE_DIR / "database" / "banking_system_demo.db").as_posix()
+        db_url = os.getenv("DATABASE_URL", f"sqlite:///{default_sqlite_path}")
     
     print(f"[*] Initializing database engine at: {db_url}")
     engine = create_engine(db_url, echo=False)

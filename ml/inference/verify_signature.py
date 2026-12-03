@@ -19,9 +19,10 @@ import torch
 import torch.nn.functional as F
 
 # Add project root to sys.path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
-from ml.models.model_interface import SignatureVerificationModel, VerificationOutput
+from ml.models.model_interface import SignatureVerificationModel, VerificationOutput, resolve_repo_path
 from ml.preprocessing.signature_preprocessor import SignaturePreprocessor
 from ml.models.siamese_network import SiameseSignatureNet
 
@@ -46,11 +47,11 @@ class LegacySiameseVerifier(SignatureVerificationModel):
         self.preprocessor = SignaturePreprocessor(target_size=(224, 224))
 
         # Resolve Historical Secondary Checkpoint: Baseline > Champion
-        base_path = Path("artifacts/models/best_siamese_model.pt")
-        champ_path = Path("artifacts/models/champion_siamese_model.pt")
+        base_path = resolve_repo_path("artifacts/models/best_siamese_model.pt")
+        champ_path = resolve_repo_path("artifacts/models/champion_siamese_model.pt")
 
         if checkpoint_path is not None:
-            self.checkpoint_path = Path(checkpoint_path)
+            self.checkpoint_path = resolve_repo_path(checkpoint_path)
         elif base_path.exists():
             self.checkpoint_path = base_path
         elif champ_path.exists():
@@ -67,8 +68,8 @@ class LegacySiameseVerifier(SignatureVerificationModel):
         resolved_threshold = 0.7766
         self.gallery_threshold = 0.7000
         model_version = "1.0.0-legacy-siamese"
-        champ_config_file = Path("artifacts/models/champion_config.json")
-        calib_file = Path("artifacts/models/calibrated_threshold.json")
+        champ_config_file = resolve_repo_path("artifacts/models/champion_config.json")
+        calib_file = resolve_repo_path("artifacts/models/calibrated_threshold.json")
 
         if threshold is not None:
             resolved_threshold = float(threshold)
@@ -237,24 +238,38 @@ def get_model_verifier(
     - 'legacy_siamese' / 'siamese': Legacy Siamese ResNet (Historical secondary only)
     """
     m_type = (model_type or "transformer").lower()
+    if m_type in ("siamese", "resnet", "legacy_siamese", "track_c"):
+        return LegacySiameseVerifier(checkpoint_path=checkpoint_path, threshold=threshold, device=device)
+
+    track_specs = {
+        "transformer": ("Vision Transformer", "artifacts/models/transformer_signature_model.pt", 0.7313),
+        "vit": ("Vision Transformer", "artifacts/models/transformer_signature_model.pt", 0.7313),
+        "track_b": ("Vision Transformer", "artifacts/models/transformer_signature_model.pt", 0.7313),
+        "svm": ("Classical SVM", "artifacts/models/classical_svm_model.joblib", 0.3636),
+        "classical_svm": ("Classical SVM", "artifacts/models/classical_svm_model.joblib", 0.3636),
+        "sklearn": ("Classical SVM", "artifacts/models/classical_svm_model.joblib", 0.3636),
+        "classical": ("Classical SVM", "artifacts/models/classical_svm_model.joblib", 0.3636),
+        "track_a": ("Classical SVM", "artifacts/models/classical_svm_model.joblib", 0.3636),
+        "random_forest": ("Classical Random Forest", "artifacts/models/classical_random_forest_model.joblib", 0.4264),
+        "rf": ("Classical Random Forest", "artifacts/models/classical_random_forest_model.joblib", 0.4264),
+        "forest": ("Classical Random Forest", "artifacts/models/classical_random_forest_model.joblib", 0.4264),
+        "logistic": ("Classical Logistic Regression", "artifacts/models/classical_logistic_model.joblib", 0.2015),
+        "logistic_regression": ("Classical Logistic Regression", "artifacts/models/classical_logistic_model.joblib", 0.2015),
+        "lr": ("Classical Logistic Regression", "artifacts/models/classical_logistic_model.joblib", 0.2015),
+    }
+    if m_type not in track_specs:
+        raise ValueError(f"Unknown model_type: '{model_type}'. Choose from 'transformer', 'random_forest', 'svm', 'logistic'.")
+
+    label, default_ckpt, default_thresh = track_specs[m_type]
+    ckpt = resolve_repo_path(checkpoint_path or default_ckpt)
+    if not ckpt.exists():
+        raise FileNotFoundError(f"{label} checkpoint not found at: {ckpt}")
+
+    resolved_thresh = threshold or default_thresh
     if m_type in ("transformer", "vit", "track_b"):
         from ml.models.transformer_signature_model import VisionTransformerVerifier
-        ckpt = checkpoint_path or "artifacts/models/transformer_signature_model.pt"
-        return VisionTransformerVerifier(checkpoint_path=ckpt, threshold=threshold or 0.7313, device=device)
-    elif m_type in ("svm", "classical_svm", "sklearn", "classical", "track_a"):
-        from ml.baselines.classical_classifier import ClassicalSklearnVerifier
-        ckpt = checkpoint_path or "artifacts/models/classical_svm_model.joblib"
-        return ClassicalSklearnVerifier(checkpoint_path=ckpt, threshold=threshold or 0.3636)
-    elif m_type in ("random_forest", "rf", "forest"):
-        from ml.baselines.classical_classifier import ClassicalSklearnVerifier
-        ckpt = checkpoint_path or "artifacts/models/classical_random_forest_model.joblib"
-        return ClassicalSklearnVerifier(checkpoint_path=ckpt, threshold=threshold or 0.4264)
-    elif m_type in ("logistic", "logistic_regression", "lr"):
-        from ml.baselines.classical_classifier import ClassicalSklearnVerifier
-        ckpt = checkpoint_path or "artifacts/models/classical_logistic_model.joblib"
-        return ClassicalSklearnVerifier(checkpoint_path=ckpt, threshold=threshold or 0.2015)
-    elif m_type in ("siamese", "resnet", "legacy_siamese", "track_c"):
-        return LegacySiameseVerifier(checkpoint_path=checkpoint_path, threshold=threshold, device=device)
-    else:
-        raise ValueError(f"Unknown model_type: '{model_type}'. Choose from 'transformer', 'random_forest', 'svm', 'logistic'.")
+        return VisionTransformerVerifier(checkpoint_path=str(ckpt), threshold=resolved_thresh, device=device)
+
+    from ml.baselines.classical_classifier import ClassicalSklearnVerifier
+    return ClassicalSklearnVerifier(checkpoint_path=str(ckpt), threshold=resolved_thresh)
 

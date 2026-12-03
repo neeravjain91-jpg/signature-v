@@ -19,6 +19,19 @@ import numpy as np
 from PIL import Image
 
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def resolve_repo_path(path_input: Optional[Union[str, Path]]) -> Optional[Path]:
+    """Resolves relative repository paths against PROJECT_ROOT while preserving absolute paths."""
+    if path_input is None:
+        return None
+    path_obj = Path(path_input)
+    if not path_obj.is_absolute():
+        return PROJECT_ROOT / path_obj
+    return path_obj
+
+
 @dataclass
 class VerificationOutput:
     """Standardized output schema for all signature verification models."""

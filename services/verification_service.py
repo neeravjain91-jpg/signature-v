@@ -18,7 +18,8 @@ from datetime import datetime, timezone
 import shutil
 
 # Add project root to sys.path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
 import numpy as np
 import cv2
@@ -127,7 +128,7 @@ class BankingVerificationService:
         sig_id = uuid.uuid4()
 
         # Persist physical image into disk vault
-        vault_dir = Path("data/vault/signatures/enrolled") / str(customer.customer_reference)
+        vault_dir = PROJECT_ROOT / "data" / "vault" / "signatures" / "enrolled" / str(customer.customer_reference)
         vault_dir.mkdir(parents=True, exist_ok=True)
         vault_filename = f"{sig_id.hex[:8]}_{Path(image_path).name}"
         vault_path = vault_dir / vault_filename
@@ -260,12 +261,12 @@ class BankingVerificationService:
         if ref_image_path.startswith("vault://"):
             # Use demo enrolled specimen on disk if available, otherwise raw dataset sample
             potential_paths = [
-                "data/raw/signatures/full_org/original_46_1.png",
-                "data/raw/signatures/full_org/original_1_1.png"
+                PROJECT_ROOT / "data" / "raw" / "signatures" / "full_org" / "original_46_1.png",
+                PROJECT_ROOT / "data" / "raw" / "signatures" / "full_org" / "original_1_1.png"
             ]
             for p in potential_paths:
-                if Path(p).exists():
-                    ref_image_path = p
+                if p.exists():
+                    ref_image_path = str(p)
                     break
 
         # 5. Execute Verification using active or selected model verifier
@@ -599,7 +600,7 @@ class BankingVerificationService:
         sub_id = uuid.uuid4()
 
         # Persist submitted signature into disk vault
-        vault_dir = Path("data/vault/signatures/submissions") / str(customer.customer_reference)
+        vault_dir = PROJECT_ROOT / "data" / "vault" / "signatures" / "submissions" / str(customer.customer_reference)
         vault_dir.mkdir(parents=True, exist_ok=True)
         sub_filename = f"{sub_id.hex[:8]}_{Path(submitted_signature_path).name}"
         saved_sub_path = vault_dir / sub_filename
@@ -629,8 +630,10 @@ class BankingVerificationService:
             p = Path(storage_ref)
             if p.exists():
                 return str(p)
+            if not p.is_absolute() and (PROJECT_ROOT / p).exists():
+                return str(PROJECT_ROOT / p)
             if storage_ref.startswith("vault://"):
-                rel_p = Path("data/vault") / storage_ref[len("vault://"):]
+                rel_p = PROJECT_ROOT / "data" / "vault" / storage_ref[len("vault://"):]
                 if rel_p.exists():
                     return str(rel_p)
             raise FileNotFoundError(
