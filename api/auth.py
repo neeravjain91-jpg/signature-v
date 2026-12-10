@@ -7,6 +7,8 @@ Implements:
 - Role verification dependencies (CUSTOMER, OFFICER, ADMIN)
 """
 
+import hashlib
+import hmac
 import os
 import sys
 from pathlib import Path
@@ -42,12 +44,14 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verifies a plaintext password against the stored bcrypt hash."""
+    if not plain_password or not hashed_password:
+        return False
     try:
         return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
     except Exception:
         # Fallback for mock demo sha256 hashes if any
-        import hashlib
-        return hashlib.sha256(plain_password.encode()).hexdigest() == hashed_password
+        digest = hashlib.sha256(plain_password.encode("utf-8")).hexdigest()
+        return hmac.compare_digest(digest, hashed_password)
 
 
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
@@ -78,6 +82,8 @@ def get_current_user_optional(
         return None
 
     user = db.query(User).filter_by(username=username).first()
+    if user is None or user.status != "ACTIVE":
+        return None
     return user
 
 

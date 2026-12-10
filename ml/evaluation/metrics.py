@@ -27,8 +27,24 @@ def calculate_biometric_metrics(
         optimal_threshold: If provided, metrics are calculated at this threshold.
                            If None, the threshold is computed at the Equal Error Rate (EER).
     """
-    y_true = np.asarray(y_true, dtype=int)
-    similarities = np.asarray(similarities, dtype=float)
+    y_true_arr = np.asarray(y_true)
+    similarities_arr = np.asarray(similarities, dtype=float)
+
+    if y_true_arr.ndim != 1 or similarities_arr.ndim != 1:
+        raise ValueError("y_true and similarities must be 1D arrays.")
+    if y_true_arr.size == 0 or y_true_arr.size != similarities_arr.size:
+        raise ValueError("y_true and similarities must be non-empty and have equal length.")
+    if not np.all(np.isfinite(similarities_arr)):
+        raise ValueError("similarities must contain only finite numbers.")
+    if not np.all(np.isin(y_true_arr, [0, 1])):
+        raise ValueError("y_true must contain only binary labels (0 or 1).")
+    if len(np.unique(y_true_arr)) < 2:
+        raise ValueError("y_true must include both genuine (1) and forged (0) samples.")
+    if optimal_threshold is not None and not np.isfinite(float(optimal_threshold)):
+        raise ValueError("optimal_threshold must be finite.")
+
+    y_true = y_true_arr.astype(int)
+    similarities = similarities_arr
 
     # Compute ROC Curve
     # Since similarities are positive metrics (higher = genuine), we use similarities as score
