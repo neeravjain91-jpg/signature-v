@@ -13,10 +13,19 @@ Produces:
 - Explainable Risk Factor Audit Codes
 """
 
+import math
 from typing import Dict, Any, List, Optional, Tuple
 from decimal import Decimal
 import cv2
 import numpy as np
+
+
+def _validate_finite(value: float, name: str) -> float:
+    """Converts value to float and rejects NaN/Inf inputs."""
+    num = float(value)
+    if not math.isfinite(num):
+        raise ValueError(f"{name} must be a finite number, got {value!r}.")
+    return num
 
 
 class FraudRiskEngine:
@@ -42,10 +51,22 @@ class FraudRiskEngine:
     }
 
     def __init__(self, weights: Optional[Dict[str, float]] = None):
-        self.weights = weights or self.DEFAULT_WEIGHTS
-        # Normalize weights
-        total = sum(self.weights.values())
-        self.weights = {k: v / total for k, v in self.weights.items()}
+        raw_weights = weights if weights is not None else self.DEFAULT_WEIGHTS
+        missing = set(self.DEFAULT_WEIGHTS) - set(raw_weights)
+        if missing:
+            raise ValueError(f"Missing required risk weights: {sorted(missing)}")
+
+        validated: Dict[str, float] = {}
+        for key in self.DEFAULT_WEIGHTS:
+            val = _validate_finite(raw_weights[key], f"weights[{key!r}]")
+            if val < 0.0:
+                raise ValueError(f"Risk weight {key!r} cannot be negative (got {val}).")
+            validated[key] = val
+
+        total = sum(validated.values())
+        if total <= 0.0:
+            raise ValueError("Sum of risk weights must be greater than zero.")
+        self.weights = {k: v / total for k, v in validated.items()}
 
     @staticmethod
     def assess_image_quality(image_array: np.ndarray) -> float:
@@ -82,11 +103,15 @@ class FraudRiskEngine:
         """
         Computes financial risk factor based on transaction amount and channel severity.
         """
+        amt = _validate_finite(amount, "amount")
+        if amt < 0.0:
+            raise ValueError(f"Transaction amount cannot be negative (got {amt}).")
+
+        txn_type = (transaction_type or "UNKNOWN").strip().upper() or "UNKNOWN"
         risk_factors = []
-        base_type_factor = self.TXN_TYPE_FACTORS.get(transaction_type.upper(), 0.30)
+        base_type_factor = self.TXN_TYPE_FACTORS.get(txn_type, 0.30)
 
         # Tiered monetary risk scaling
-        amt = float(amount)
         if amt <= 1000.0:
             amt_factor = 0.10
         elif amt <= 5000.0:
@@ -110,9 +135,9 @@ class FraudRiskEngine:
                 "description": f"Exceptional transaction volume (${amt:,.2f}) exceeding $100,000."
             })
 
-        if transaction_type.upper() in ["WIRE_TRANSFER", "WITHDRAWAL"]:
+        if txn_type in ["WIRE_TRANSFER", "WITHDRAWAL"]:
             risk_factors.append({
-                "code": f"IRREVERSIBLE_CHANNEL_{transaction_type.upper()}",
+                "code": f"IRREVERSIBLE_CHANNEL_{txn_type}",
                 "description": f"Transaction initiated via immediate/irreversible settlement channel ({transaction_type})."
             })
 
@@ -135,8 +160,10 @@ class FraudRiskEngine:
         factors: List[Dict[str, str]] = []
 
         # 1. Similarity Risk Component calibrated to model threshold
-        sim = float(similarity_score)
-        thresh = float(model_threshold)
+        sim = _validate_finite(similarity_score, "similarity_score")
+        thresh = _validate_finite(model_threshold, "model_threshold")
+        if customer_history_anomalies < 0:
+            raise ValueError("customer_history_anomalies cannot be negative.")
         if sim >= thresh:
             # Score meets or exceeds threshold: Low similarity risk (0.0 to 0.20)
             margin = (sim - thresh) / max(1.0 - thresh, 1e-6)
@@ -163,7 +190,7 @@ class FraudRiskEngine:
             })
 
         # 2. Image Quality Component (1 - quality)
-        img_q = float(image_quality_score)
+        img_q = float(np.clip(_validate_finite(image_quality_score, "image_quality_score"), 0.0, 1.0))
         quality_risk = float(np.clip(1.0 - img_q, 0.0, 1.0))
         if img_q < 0.50:
             factors.append({
@@ -176,7 +203,7 @@ class FraudRiskEngine:
         factors.extend(txn_factors)
 
         # 4. Behavioral Component
-        beh_risk = float(behavioral_score)
+        beh_risk = float(np.clip(_validate_finite(behavioral_score, "behavioral_score"), 0.0, 1.0))
         if customer_history_anomalies > 0:
             beh_risk = min(1.0, beh_risk + customer_history_anomalies * 0.20)
             factors.append({
