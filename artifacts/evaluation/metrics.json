@@ -1,0 +1,77 @@
+{
+  "dataset": "CEDAR Test Cohort (Writers 46-55)",
+  "test_pairs_count": 1200,
+  "protocol": "Strictly Writer-Disjoint Open-Set Evaluation",
+  "evaluation_timestamp": "2026-12-17T15:28:57.858736+00:00",
+  "definitions": {
+    "ROC-AUC": "Area under the Receiver Operating Characteristic Curve",
+    "EER": "Equal Error Rate where False Acceptance Rate equals False Rejection Rate",
+    "FAR": "False Acceptance Rate = FP / (FP + TN) [forged signatures accepted as genuine]",
+    "FRR": "False Rejection Rate = FN / (FN + TP) [genuine signatures rejected as forged]",
+    "TAR": "True Acceptance Rate = 1 - FRR = TP / (TP + FN)",
+    "Accuracy": "(TP + TN) / (TP + TN + FP + FN)",
+    "F1": "2 * Precision * Recall / (Precision + Recall)"
+  },
+  "models": {
+    "Track_A_Random_Forest": {
+      "architecture": "RandomForestClassifier(n_estimators=100, criterion='gini')",
+      "input_features": "264-d HOG (128-d) + grid density (64-d) + projection profiles (56-d) + morphology (16-d)",
+      "optimal_threshold": 0.4264,
+      "accuracy": 0.8292,
+      "auc_roc": 0.9424,
+      "eer": 0.1333,
+      "far": 0.3033,
+      "frr": 0.0383,
+      "tar": 0.9617,
+      "f1_score": 0.8492,
+      "average_latency_ms": 4.23,
+      "model_size_mb": 2.39,
+      "status": "ACCURACY_CHAMPION"
+    },
+    "Track_B_Vision_Transformer": {
+      "architecture": "Hugging Face DeiT-Tiny (facebook/deit-tiny-patch16-224) + Metric Projection Head",
+      "input_features": "224x224 RGB signature images, 196 non-overlapping 16x16 patch tokens, 256-d hypersphere embedding",
+      "optimal_threshold": 0.7313,
+      "accuracy": 0.645,
+      "auc_roc": 0.7947,
+      "eer": 0.2767,
+      "far": 0.6717,
+      "frr": 0.0383,
+      "tar": 0.9617,
+      "f1_score": 0.7304,
+      "average_latency_ms": 36.66,
+      "model_size_mb": 21.73,
+      "status": "TRANSFORMER_PRODUCTION_DEFAULT"
+    },
+    "Track_A_Classical_SVM": {
+      "architecture": "Platt-Calibrated Support Vector Classifier (RBF Kernel, CalibratedClassifierCV)",
+      "input_features": "264-d HOG + morphological descriptors",
+      "optimal_threshold": 0.3636,
+      "accuracy": 0.7917,
+      "auc_roc": 0.8574,
+      "eer": 0.19,
+      "far": 0.285,
+      "frr": 0.1317,
+      "tar": 0.8683,
+      "f1_score": 0.8065,
+      "average_latency_ms": 0.19,
+      "model_size_mb": 1.9,
+      "status": "CALIBRATION_CHAMPION"
+    },
+    "Track_A_Logistic_Regression": {
+      "architecture": "LogisticRegression(penalty='l2', C=1.0)",
+      "input_features": "264-d HOG + morphological descriptors",
+      "optimal_threshold": 0.2015,
+      "accuracy": 0.805,
+      "auc_roc": 0.8808,
+      "eer": 0.1883,
+      "far": 0.27,
+      "frr": 0.12,
+      "tar": 0.88,
+      "f1_score": 0.8186,
+      "average_latency_ms": 0.12,
+      "model_size_mb": 0.02,
+      "status": "INTERPRETABILITY_BASELINE"
+    }
+  }
+}
