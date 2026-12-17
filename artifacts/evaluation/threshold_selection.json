@@ -1,0 +1,48 @@
+{
+  "protocol": "Tuned exclusively on Validation Set (Writers 36-45, 1,200 pairs) to prevent test leakage",
+  "calibration_criterion": "Equal Error Rate (EER) minimization on validation ROC curve",
+  "frozen_before_test_evaluation": true,
+  "validation_cohort": {
+    "writers": [
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45
+    ],
+    "pair_count": 1200,
+    "positive_pairs": 600,
+    "negative_pairs": 600
+  },
+  "selected_thresholds": {
+    "Track_A_Random_Forest": {
+      "validation_eer_threshold": 0.4264,
+      "validation_eer": 0.1717,
+      "frozen_threshold": 0.4264,
+      "review_margin": 0.05
+    },
+    "Track_B_Vision_Transformer": {
+      "validation_eer_threshold": 0.7313,
+      "validation_eer": 0.245,
+      "frozen_threshold": 0.7313,
+      "review_margin": 0.05
+    },
+    "Track_A_Classical_SVM": {
+      "validation_eer_threshold": 0.3636,
+      "validation_eer": 0.2942,
+      "frozen_threshold": 0.3636,
+      "review_margin": 0.06
+    },
+    "Track_A_Logistic_Regression": {
+      "validation_eer_threshold": 0.2015,
+      "validation_eer": 0.2433,
+      "frozen_threshold": 0.2015,
+      "review_margin": 0.05
+    }
+  }
+}

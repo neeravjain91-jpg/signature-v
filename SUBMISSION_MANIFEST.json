@@ -1,0 +1,113 @@
+{
+  "submission_metadata": {
+    "project_name": "SIGNATURE VMAKE",
+    "project_title": "AI-Powered Signature Verification & Banking Document Authentication System",
+    "version": "1.0.0",
+    "academic_level": "B.Tech Third-Year Engineering Project",
+    "repositories": {
+      "primary": "https://github.com/neeravjain91-jpg/signature-verification.git",
+      "mirror": "https://github.com/neeravjain91-jpg/signature-v.git"
+    }
+  },
+  "technology_compliance": {
+    "core_language": "Python 3.11.9",
+    "machine_learning_classical": "scikit-learn >= 1.4.0",
+    "machine_learning_transformer": "Hugging Face Transformers >= 4.40.0",
+    "web_framework": "FastAPI >= 0.110.0",
+    "image_processing": "OpenCV (opencv-python-headless >= 4.9.0)",
+    "deep_learning_runtime": "PyTorch >= 2.2.0",
+    "orm": "SQLAlchemy 2.0.x",
+    "migrations": "Alembic >= 1.13.0",
+    "database_engines": ["PostgreSQL (psycopg v3/psycopg2)", "SQLite3"],
+    "testing": "Pytest >= 8.0.0"
+  },
+  "dataset": {
+    "name": "CEDAR Offline Handwritten Signature Benchmark",
+    "institution": "CEDAR, SUNY Buffalo (Kalera et al. 2004)",
+    "total_signatures": 2640,
+    "genuine_signatures": 1320,
+    "forged_signatures": 1320,
+    "distinct_writers": 55,
+    "splits": {
+      "train": {"writers": "1-35 (35 writers)", "signatures": 1680, "pairs": 3500},
+      "validation": {"writers": "36-45 (10 writers)", "signatures": 480, "pairs": 1200},
+      "test": {"writers": "46-55 (10 writers)", "signatures": 480, "pairs": 1200}
+    }
+  },
+  "candidate_models": {
+    "Track_B_Vision_Transformer": {
+      "name": "HF_Vision_Transformer",
+      "architecture": "DeiT-Tiny (facebook/deit-tiny-patch16-224) + Metric Projection Head",
+      "artifact_path": "artifacts/models/transformer_signature_model.pt",
+      "optimal_threshold": 0.7313,
+      "accuracy": 0.645,
+      "auc_roc": 0.7947,
+      "eer": 0.2767,
+      "frr": 0.0383,
+      "tar": 0.9617,
+      "average_latency_ms": 36.66,
+      "disk_size_mb": 21.73,
+      "role": "Production Default Verifier"
+    },
+    "Track_A_Random_Forest": {
+      "name": "Classical_RANDOM_FOREST_Baseline",
+      "architecture": "RandomForestClassifier(n_estimators=100, criterion='gini')",
+      "artifact_path": "artifacts/models/classical_random_forest_model.joblib",
+      "optimal_threshold": 0.4264,
+      "accuracy": 0.8292,
+      "auc_roc": 0.9424,
+      "eer": 0.1333,
+      "frr": 0.0383,
+      "tar": 0.9617,
+      "average_latency_ms": 4.23,
+      "disk_size_mb": 2.39,
+      "role": "Accuracy Champion"
+    },
+    "Track_A_Calibrated_SVM": {
+      "name": "Classical_SVM_Baseline",
+      "architecture": "Platt-Calibrated Support Vector Classifier (RBF, CalibratedClassifierCV)",
+      "artifact_path": "artifacts/models/classical_svm_model.joblib",
+      "optimal_threshold": 0.3636,
+      "accuracy": 0.7917,
+      "auc_roc": 0.8574,
+      "eer": 0.19,
+      "frr": 0.1317,
+      "tar": 0.8683,
+      "average_latency_ms": 0.19,
+      "disk_size_mb": 1.9,
+      "role": "Calibration Champion"
+    },
+    "Track_A_Logistic_Regression": {
+      "name": "Classical_LOGISTIC_Baseline",
+      "architecture": "LogisticRegression(penalty='l2', C=1.0)",
+      "artifact_path": "artifacts/models/classical_logistic_model.joblib",
+      "optimal_threshold": 0.2015,
+      "accuracy": 0.805,
+      "auc_roc": 0.8808,
+      "eer": 0.1883,
+      "frr": 0.12,
+      "tar": 0.88,
+      "average_latency_ms": 0.12,
+      "disk_size_mb": 0.02,
+      "role": "Interpretability Baseline"
+    }
+  },
+  "package_specifications": {
+    "target_archive": "dist/SignatureVMake_Submission.zip",
+    "maximum_size_bytes": 99000000,
+    "excluded_patterns": [
+      ".git/*",
+      "data/raw/signatures/*",
+      "*.db",
+      ".venv/*",
+      "venv/*",
+      ".pytest_cache/*",
+      "__pycache__/*",
+      "artifacts/models/*siamese*",
+      "artifacts/models/*champion_candidate*",
+      "artifacts/models/v4_champion*",
+      "artifacts/models/vmake_champion*",
+      "artifacts/models/final_champion*"
+    ]
+  }
+}
