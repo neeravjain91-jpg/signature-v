@@ -32,6 +32,7 @@ Desktop.ini
 # Runtime vault storage and scratch
 data/vault/
 scratch/
+dist/
 *.pdf
 synopsis_extracted.txt
 SYNAPSE_UI_REDESIGN_REPORT.md
