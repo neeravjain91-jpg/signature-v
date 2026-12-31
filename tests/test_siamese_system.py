@@ -17,10 +17,11 @@ from ml.models.dataset import SignaturePairDataset
 from ml.inference.verify_signature import SignatureVerifier
 
 
-def test_signature_preprocessor():
+def test_signature_preprocessor(synthetic_signatures):
     print("[*] Testing SignaturePreprocessor...")
     preprocessor = SignaturePreprocessor(target_size=(224, 224))
-    sample_path = "data/raw/signatures/full_org/original_1_1.png"
+    cedar_path = Path("data/raw/signatures/full_org/original_1_1.png")
+    sample_path = str(cedar_path if cedar_path.exists() else synthetic_signatures["ref_1"])
 
     # Test numpy output
     img_np = preprocessor.preprocess(sample_path, as_tensor=False)
@@ -85,9 +86,36 @@ def test_contrastive_loss():
     print("    [+] Contrastive loss tests passed.")
 
 
-def test_pair_dataset():
+def test_pair_dataset(tmp_path, synthetic_signatures):
     print("[*] Testing SignaturePairDataset...")
-    ds = SignaturePairDataset("data/pairs/test_pairs.csv", cache_in_memory=False)
+    import pandas as pd
+
+    csv_path = Path("data/pairs/test_pairs.csv")
+    processed_sample = Path("data/processed/test/genuine/original_51_2.png")
+    if csv_path.exists() and processed_sample.exists():
+        ds = SignaturePairDataset(csv_path, cache_in_memory=False)
+    else:
+        synth_csv = tmp_path / "synthetic_test_pairs.csv"
+        pd.DataFrame([
+            {
+                "image_1_path": str(synthetic_signatures["ref_1"]),
+                "image_2_path": str(synthetic_signatures["ref_2"]),
+                "label": 1.0,
+                "pair_type": "genuine",
+                "writer_1": 46,
+                "writer_2": 46,
+            },
+            {
+                "image_1_path": str(synthetic_signatures["ref_1"]),
+                "image_2_path": str(synthetic_signatures["forged"]),
+                "label": 0.0,
+                "pair_type": "forged",
+                "writer_1": 46,
+                "writer_2": 46,
+            },
+        ]).to_csv(synth_csv, index=False)
+        ds = SignaturePairDataset(synth_csv, cache_in_memory=False)
+
     assert len(ds) > 0, "Dataset must not be empty"
     item = ds[0]
     assert "image_1" in item and "image_2" in item and "label" in item
@@ -97,7 +125,7 @@ def test_pair_dataset():
     print(f"    [+] Dataset test passed (Loaded {len(ds)} test pairs).")
 
 
-def test_end_to_end_inference():
+def test_end_to_end_inference(synthetic_signatures):
     print("[*] Testing SignatureVerifier End-to-End Inference...")
     checkpoint_file = "artifacts/models/best_siamese_model.pt"
     if not Path(checkpoint_file).exists():
@@ -106,10 +134,18 @@ def test_end_to_end_inference():
 
     verifier = SignatureVerifier(checkpoint_path=checkpoint_file)
 
-    # Test Genuine Pair (Writer 46 sample 1 vs Writer 46 sample 2)
-    ref_sig = "data/raw/signatures/full_org/original_46_1.png"
-    sub_sig_genuine = "data/raw/signatures/full_org/original_46_2.png"
-    sub_sig_forged = "data/raw/signatures/full_forg/forgeries_46_1.png"
+    cedar_ref = Path("data/raw/signatures/full_org/original_46_1.png")
+    cedar_gen = Path("data/raw/signatures/full_org/original_46_2.png")
+    cedar_forg = Path("data/raw/signatures/full_forg/forgeries_46_1.png")
+
+    if cedar_ref.exists() and cedar_gen.exists() and cedar_forg.exists():
+        ref_sig = str(cedar_ref)
+        sub_sig_genuine = str(cedar_gen)
+        sub_sig_forged = str(cedar_forg)
+    else:
+        ref_sig = str(synthetic_signatures["ref_1"])
+        sub_sig_genuine = str(synthetic_signatures["ref_2"])
+        sub_sig_forged = str(synthetic_signatures["forged"])
 
     res_gen = verifier.verify(ref_sig, sub_sig_genuine)
     assert "similarity_score" in res_gen
@@ -127,7 +163,7 @@ def test_end_to_end_inference():
     print("    [+] End-to-End inference tests passed.")
 
 
-def test_forged_samples_not_hardcoded_as_verified():
+def test_forged_samples_not_hardcoded_as_verified(synthetic_signatures):
     """
     Verifies that the verification system dynamically evaluates similarity
     and does NOT have any hardcoded logic that marks forged or impostor signatures as VERIFIED.
@@ -141,9 +177,24 @@ def test_forged_samples_not_hardcoded_as_verified():
 
     verifier = SignatureVerifier(checkpoint_path=checkpoint_file)
 
-    # 1. Random impostor pair (Writer 46 vs Writer 52)
-    impostor_ref = "data/raw/signatures/full_org/original_46_1.png"
-    impostor_sub = "data/raw/signatures/full_org/original_52_1.png"
+    cedar_imp_ref = Path("data/raw/signatures/full_org/original_46_1.png")
+    cedar_imp_sub = Path("data/raw/signatures/full_org/original_52_1.png")
+    cedar_w48_ref = Path("data/raw/signatures/full_org/original_48_1.png")
+    cedar_w48_forg = Path("data/raw/signatures/full_forg/forgeries_48_1.png")
+    has_cedar = all(p.exists() for p in [cedar_imp_ref, cedar_imp_sub, cedar_w48_ref, cedar_w48_forg])
+
+    if has_cedar:
+        impostor_ref = str(cedar_imp_ref)
+        impostor_sub = str(cedar_imp_sub)
+        w48_ref = str(cedar_w48_ref)
+        w48_forg = str(cedar_w48_forg)
+    else:
+        impostor_ref = str(synthetic_signatures["ref_1"])
+        impostor_sub = str(synthetic_signatures["forged"])
+        w48_ref = str(synthetic_signatures["ref_2"])
+        w48_forg = str(synthetic_signatures["forged"])
+
+    # 1. Random impostor pair
     res_impostor = verifier.verify(impostor_ref, impostor_sub)
 
     assert res_impostor["similarity_score"] < verifier.default_threshold, (
@@ -153,22 +204,42 @@ def test_forged_samples_not_hardcoded_as_verified():
         f"Impostor sample must NOT be classified as VERIFIED! Got: {res_impostor['decision']}"
     )
 
-    # 2. Skilled forgery pair with clear stroke divergence (Writer 48)
-    w48_ref = "data/raw/signatures/full_org/original_48_1.png"
-    w48_forg = "data/raw/signatures/full_forg/forgeries_48_1.png"
+    # 2. Skilled forgery pair with clear stroke divergence
     res_w48 = verifier.verify(w48_ref, w48_forg)
     assert res_w48["decision"] != "VERIFIED", (
         f"Writer 48 skilled forgery must not be hardcoded or accepted as VERIFIED! Got: {res_w48['decision']}"
     )
 
     # 3. Test through Banking Verification Service (Full End-to-End Pipeline)
+    import uuid
+    from decimal import Decimal
+    from database.models import Customer, Transaction
     from database.session import SessionLocal
     from services.verification_service import BankingVerificationService
     db = SessionLocal()
     try:
         service = BankingVerificationService(db_session=db)
+        if has_cedar:
+            txn_ref = "DEMO-TXN-CHEQUE-101"
+        else:
+            cust_ref = f"TEST-FORG-CUST-{uuid.uuid4().hex[:6].upper()}"
+            service.enroll_customer_signature(cust_ref, impostor_ref)
+            cust = db.query(Customer).filter_by(customer_reference=cust_ref).first()
+            txn_ref = f"TEST-FORG-TXN-{uuid.uuid4().hex[:6].upper()}"
+            txn = Transaction(
+                transaction_id=uuid.uuid4(),
+                account_id=cust.accounts[0].account_id,
+                transaction_reference=txn_ref,
+                transaction_type="CHEQUE",
+                amount=Decimal("2500.00"),
+                currency="USD",
+                status="PENDING",
+            )
+            db.add(txn)
+            db.commit()
+
         res_pipeline = service.verify_transaction(
-            transaction_reference="DEMO-TXN-CHEQUE-101",
+            transaction_reference=txn_ref,
             submitted_signature_path=impostor_sub
         )
         assert res_pipeline["decision"] in ["REJECTED", "MANUAL_REVIEW"], (

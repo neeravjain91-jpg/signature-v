@@ -24,18 +24,29 @@ client = TestClient(app)
 SAMPLE_DIR = Path("data/raw/signatures/full_org")
 FORG_DIR = Path("data/raw/signatures/full_forg")
 
-# Ensure samples exist
-sample_ref_1 = SAMPLE_DIR / "original_46_1.png"
-sample_ref_2 = SAMPLE_DIR / "original_46_2.png"
-sample_ref_3 = SAMPLE_DIR / "original_46_3.png"
-sample_forg = FORG_DIR / "forgeries_46_1.png"
+
+@pytest.fixture
+def workflow_samples(synthetic_signatures):
+    """Use CEDAR samples when present locally; otherwise fall back to synthetic PNGs."""
+    cedar = {
+        "ref_1": SAMPLE_DIR / "original_46_1.png",
+        "ref_2": SAMPLE_DIR / "original_46_2.png",
+        "ref_3": SAMPLE_DIR / "original_46_3.png",
+        "query_genuine": SAMPLE_DIR / "original_46_4.png",
+        "forged": FORG_DIR / "forgeries_46_1.png",
+    }
+    if all(p.exists() for p in [cedar["ref_1"], cedar["ref_2"], cedar["ref_3"], cedar["forged"]]):
+        if not cedar["query_genuine"].exists():
+            cedar["query_genuine"] = cedar["ref_1"]
+        return cedar
+    return synthetic_signatures
 
 
-def test_manual_registration_success():
+def test_manual_registration_success(workflow_samples):
     """Step 1: Customer registers a genuine signature specimen."""
     cust_id = f"CUST-REG-{uuid.uuid4().hex[:6].upper()}"
 
-    with open(sample_ref_1, "rb") as f:
+    with open(workflow_samples["ref_1"], "rb") as f:
         img_bytes = f.read()
 
     res = client.post(
@@ -53,11 +64,11 @@ def test_manual_registration_success():
     assert Path(data["storage_reference"]).exists()
 
 
-def test_first_upload_is_strictly_reference_not_verification():
+def test_first_upload_is_strictly_reference_not_verification(workflow_samples):
     """Verify that registering a signature only creates a reference, not a verification attempt."""
     cust_id = f"CUST-REFONLY-{uuid.uuid4().hex[:6].upper()}"
 
-    with open(sample_ref_1, "rb") as f:
+    with open(workflow_samples["ref_1"], "rb") as f:
         img_bytes = f.read()
 
     res = client.post(
@@ -113,12 +124,12 @@ def test_manual_registration_oversized_file_rejected():
     assert "exceeds maximum allowed limit" in res.json()["detail"]
 
 
-def test_get_customer_signatures_gallery_and_image_endpoint():
+def test_get_customer_signatures_gallery_and_image_endpoint(workflow_samples):
     """Customer signature gallery retrieval and physical image serving."""
     cust_id = f"CUST-GALLERY-{uuid.uuid4().hex[:6].upper()}"
 
     # Enroll 2 specimens
-    for idx, sample_path in enumerate([sample_ref_1, sample_ref_2], 1):
+    for idx, sample_path in enumerate([workflow_samples["ref_1"], workflow_samples["ref_2"]], 1):
         with open(sample_path, "rb") as f:
             res_enroll = client.post(
                 "/api/v1/signatures/enroll",
@@ -148,11 +159,11 @@ def test_get_customer_signatures_gallery_and_image_endpoint():
     assert len(res_img.content) > 1000
 
 
-def test_deactivate_specimen_soft_delete():
+def test_deactivate_specimen_soft_delete(workflow_samples):
     """Deactivating a signature updates status to SUPERSEDED and records an audit log."""
     cust_id = f"CUST-DEACT-{uuid.uuid4().hex[:6].upper()}"
 
-    with open(sample_ref_1, "rb") as f:
+    with open(workflow_samples["ref_1"], "rb") as f:
         res_enroll = client.post(
             "/api/v1/signatures/enroll",
             data={"customer_reference": cust_id},
@@ -174,11 +185,11 @@ def test_deactivate_specimen_soft_delete():
     assert data["signatures"][0]["is_active"] is False
 
 
-def test_verify_without_enrolled_signature_fails():
+def test_verify_without_enrolled_signature_fails(workflow_samples):
     """Attempting verification when customer has 0 active references must fail with 400."""
     cust_id = f"CUST-EMPTY-{uuid.uuid4().hex[:6].upper()}"
 
-    with open(sample_ref_1, "rb") as f:
+    with open(workflow_samples["ref_1"], "rb") as f:
         res = client.post(
             "/api/v1/verifications/verify",
             data={"customer_reference": cust_id, "mode": "single"},
@@ -188,12 +199,12 @@ def test_verify_without_enrolled_signature_fails():
     assert "No active enrolled signatures found" in res.json()["detail"]
 
 
-def test_manual_verification_single_reference_match():
+def test_manual_verification_single_reference_match(workflow_samples):
     """Mode 1: Single-reference verification with genuine query yields MATCH (tau* = 0.5924)."""
     cust_id = f"CUST-VERIF-MATCH-{uuid.uuid4().hex[:6].upper()}"
 
     # Enroll genuine reference (Cedar Writer 46 Specimen 1)
-    with open(sample_ref_1, "rb") as f:
+    with open(workflow_samples["ref_1"], "rb") as f:
         res_enroll = client.post(
             "/api/v1/signatures/enroll",
             data={"customer_reference": cust_id},
@@ -202,7 +213,7 @@ def test_manual_verification_single_reference_match():
         assert res_enroll.status_code == 200
 
     # Verify with genuine query (Cedar Writer 46 Specimen 2)
-    with open(sample_ref_2, "rb") as f:
+    with open(workflow_samples["ref_2"], "rb") as f:
         res_verify = client.post(
             "/api/v1/verifications/verify",
             data={"customer_reference": cust_id, "mode": "single"},
@@ -222,12 +233,12 @@ def test_manual_verification_single_reference_match():
     assert "verification_id" in data
 
 
-def test_manual_verification_single_reference_no_match():
+def test_manual_verification_single_reference_no_match(workflow_samples):
     """Mode 1: Verification with skilled forgery yields NO MATCH when score < threshold."""
     cust_id = f"CUST-VERIF-FORG-{uuid.uuid4().hex[:6].upper()}"
 
     # Enroll genuine reference
-    with open(sample_ref_1, "rb") as f:
+    with open(workflow_samples["ref_1"], "rb") as f:
         res_enroll = client.post(
             "/api/v1/signatures/enroll",
             data={"customer_reference": cust_id},
@@ -236,7 +247,7 @@ def test_manual_verification_single_reference_no_match():
         assert res_enroll.status_code == 200
 
     # Verify with skilled forgery (Cedar Writer 46 Forgery 1)
-    with open(sample_forg, "rb") as f:
+    with open(workflow_samples["forged"], "rb") as f:
         res_verify = client.post(
             "/api/v1/verifications/verify",
             data={"customer_reference": cust_id, "mode": "single"},
@@ -247,19 +258,20 @@ def test_manual_verification_single_reference_no_match():
     data = res_verify.json()
     assert data["customer_reference"] == cust_id
     assert data["mode"] == "single"
-    # Even if similarity varies, test checks consistency between similarity, threshold and verdict
-    if data["similarity_score"] < data["threshold_used"]:
-        assert data["match"] is False
-        assert data["verdict"] == "NO MATCH"
-        assert data["decision"] == "REJECTED"
+    # Check strict consistency between similarity, threshold, verdict, and risk-calibrated decision
+    assert data["similarity_score"] < data["threshold_used"] - 0.05
+    assert data["match"] is False
+    assert data["verdict"] == "NO MATCH"
+    expected_decision = "REJECTED" if data["risk_level"] == "HIGH" else "MANUAL_REVIEW"
+    assert data["decision"] == expected_decision
 
 
-def test_manual_verification_gallery_mode_multi_specimen():
+def test_manual_verification_gallery_mode_multi_specimen(workflow_samples):
     """Mode 2: Customer Gallery verification using up to 3 references (tau_gal* = 0.6312)."""
     cust_id = f"CUST-GAL-VERIF-{uuid.uuid4().hex[:6].upper()}"
 
     # Enroll 3 genuine specimens
-    for idx, path in enumerate([sample_ref_1, sample_ref_2, sample_ref_3], 1):
+    for idx, path in enumerate([workflow_samples["ref_1"], workflow_samples["ref_2"], workflow_samples["ref_3"]], 1):
         with open(path, "rb") as f:
             res_enroll = client.post(
                 "/api/v1/signatures/enroll",
@@ -268,10 +280,8 @@ def test_manual_verification_gallery_mode_multi_specimen():
             )
             assert res_enroll.status_code == 200
 
-    # Query with another sample from full_org
-    query_sample = SAMPLE_DIR / "original_46_4.png"
-    if not query_sample.exists():
-        query_sample = sample_ref_1
+    # Query with another genuine sample
+    query_sample = workflow_samples["query_genuine"]
 
     with open(query_sample, "rb") as f:
         res_verify = client.post(
@@ -292,13 +302,13 @@ def test_manual_verification_gallery_mode_multi_specimen():
     assert data["verdict"] == "MATCH"
 
 
-def test_customer_isolation_security():
+def test_customer_isolation_security(workflow_samples):
     """Security: Customer A's specimens cannot be accessed or verified against Customer B."""
     cust_a = f"CUST-ISOL-A-{uuid.uuid4().hex[:6].upper()}"
     cust_b = f"CUST-ISOL-B-{uuid.uuid4().hex[:6].upper()}"
 
     # Enroll only for Customer A
-    with open(sample_ref_1, "rb") as f:
+    with open(workflow_samples["ref_1"], "rb") as f:
         client.post(
             "/api/v1/signatures/enroll",
             data={"customer_reference": cust_a},
@@ -306,7 +316,7 @@ def test_customer_isolation_security():
         )
 
     # Customer B tries to verify
-    with open(sample_ref_2, "rb") as f:
+    with open(workflow_samples["ref_2"], "rb") as f:
         res = client.post(
             "/api/v1/verifications/verify",
             data={"customer_reference": cust_b, "mode": "single"},
