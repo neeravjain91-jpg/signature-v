@@ -3,13 +3,17 @@ Database Session and Connection Factory.
 """
 
 import os
+from pathlib import Path
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 def get_normalized_database_url(url: str = None) -> str:
     """Normalizes database connection URL across PostgreSQL drivers and SQLite."""
     if not url:
-        url = os.getenv("DATABASE_URL", "sqlite:///database/banking_system_demo.db")
+        default_sqlite_path = (BASE_DIR / "database" / "banking_system_demo.db").as_posix()
+        url = os.getenv("DATABASE_URL", f"sqlite:///{default_sqlite_path}")
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
     if url.startswith("postgresql://"):

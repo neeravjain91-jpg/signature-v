@@ -17,7 +17,7 @@ import joblib
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from ml.models.model_interface import SignatureVerificationModel, VerificationOutput
+from ml.models.model_interface import SignatureVerificationModel, VerificationOutput, resolve_repo_path
 from ml.baselines.feature_extractor import ClassicalFeatureExtractor
 
 
@@ -41,7 +41,7 @@ class ClassicalSklearnVerifier(SignatureVerificationModel):
             review_margin=0.06
         )
         self.feature_extractor = ClassicalFeatureExtractor()
-        self.checkpoint_path = Path(checkpoint_path) if checkpoint_path else None
+        self.checkpoint_path = resolve_repo_path(checkpoint_path)
         self.classifier = None
         self.scaler = None
 
