@@ -7,6 +7,8 @@ Implements:
 - Role verification dependencies (CUSTOMER, OFFICER, ADMIN)
 """
 
+import hmac
+import logging
 import os
 import sys
 from pathlib import Path
@@ -26,7 +28,19 @@ from database.models import User
 from database.session import get_db
 
 # Configuration
-SECRET_KEY = os.getenv("SIGNATURE_VMAKE_JWT_SECRET", "vmake-super-secret-production-key-2026-biometrics")
+_logger = logging.getLogger("synapse.auth")
+_DEFAULT_DEV_SECRET = "vmake-super-secret-production-key-2026-biometrics"
+SECRET_KEY = os.getenv("SIGNATURE_VMAKE_JWT_SECRET", "").strip()
+if not SECRET_KEY:
+    if (
+        os.getenv("ENVIRONMENT", "").lower() == "production"
+        or os.getenv("VERCEL") == "1"
+        or bool(os.getenv("RAILWAY_ENVIRONMENT"))
+    ):
+        _logger.warning(
+            "SIGNATURE_VMAKE_JWT_SECRET is not set in production; configure a strong random secret in Vercel env vars."
+        )
+    SECRET_KEY = _DEFAULT_DEV_SECRET
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 8  # 8 hours
 
@@ -45,9 +59,10 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     try:
         return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
     except Exception:
-        # Fallback for mock demo sha256 hashes if any
+        # Constant-time fallback for mock demo sha256 hashes if any
         import hashlib
-        return hashlib.sha256(plain_password.encode()).hexdigest() == hashed_password
+        digest = hashlib.sha256(plain_password.encode()).hexdigest()
+        return hmac.compare_digest(digest, str(hashed_password))
 
 
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:

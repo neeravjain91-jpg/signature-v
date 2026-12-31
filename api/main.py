@@ -18,8 +18,11 @@ Implements all Core Platform Modules:
 import sys
 import os
 import json
+import logging
+import time
 import uuid
 import tempfile
+from collections import deque, defaultdict
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 from decimal import Decimal
@@ -27,8 +30,9 @@ from decimal import Decimal
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, status, Query
+from fastapi import FastAPI, Depends, HTTPException, Request, UploadFile, File, Form, status, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -55,13 +59,69 @@ app = FastAPI(
     version="1.0.0"
 )
 
+logger = logging.getLogger("synapse.api")
+_LATENCY_SAMPLES: deque = deque(maxlen=500)
+_LOGIN_ATTEMPTS: Dict[str, deque] = defaultdict(deque)
+_LOGIN_RATE_LIMIT_MAX = 20
+_LOGIN_RATE_LIMIT_WINDOW_S = 60.0
+
+
+def _compute_p95(samples: deque) -> float:
+    if not samples:
+        return 0.0
+    ordered = sorted(samples)
+    idx = max(0, int(len(ordered) * 0.95) - 1)
+    return round(ordered[idx], 2)
+
+
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "*")
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()] or ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_allowed_origins,
+    allow_credentials=("*" not in _allowed_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def observability_and_security_headers(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = round((time.perf_counter() - started) * 1000, 2)
+    _LATENCY_SAMPLES.append(duration_ms)
+
+    response.headers["X-Process-Time-Ms"] = str(duration_ms)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+
+    if request.url.path != "/api/v1/health":
+        logger.info(
+            json.dumps({
+                "service": "synapse-api",
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "duration_ms": duration_ms,
+            })
+        )
+    return response
+
+
+@app.get("/api/v1/metrics", tags=["System Diagnostics"])
+def api_metrics():
+    """Returns rolling API latency statistics including p95 latency."""
+    return {
+        "service": "synapse-api",
+        "sample_count": len(_LATENCY_SAMPLES),
+        "p95_latency_ms": _compute_p95(_LATENCY_SAMPLES),
+        "avg_latency_ms": round(sum(_LATENCY_SAMPLES) / len(_LATENCY_SAMPLES), 2) if _LATENCY_SAMPLES else 0.0,
+    }
 
 
 # Pydantic Schemas
@@ -271,8 +331,20 @@ def serve_sample_image(type: str = Query("genuine_ref")):
 # MODULE A: AUTHENTICATION & RBAC
 # =============================================================================
 @app.post("/api/v1/auth/login", tags=["Module A: Authentication"])
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     """Authenticates user and returns RFC 7519 signed JWT token."""
+    client_ip = (request.client.host if request.client else "unknown")
+    now = time.time()
+    attempts = _LOGIN_ATTEMPTS[client_ip]
+    while attempts and now - attempts[0] > _LOGIN_RATE_LIMIT_WINDOW_S:
+        attempts.popleft()
+    if len(attempts) >= _LOGIN_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Please try again later."
+        )
+    attempts.append(now)
+
     user = db.query(User).filter_by(username=payload.username).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
