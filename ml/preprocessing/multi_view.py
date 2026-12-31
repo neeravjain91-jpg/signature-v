@@ -12,10 +12,51 @@ Supports:
 - three_view: [Grayscale, Otsu, Edge] (3 channels)
 """
 
+from pathlib import Path
+from typing import Tuple, Literal
+
 import cv2
 import numpy as np
 import torch
-from typing import Tuple, Literal
+
+VALID_MULTIVIEW_MODES = frozenset({"single_view", "two_view", "three_view"})
+
+
+def _load_grayscale_array(image_input) -> np.ndarray:
+    """Normalize path, numpy array (uint8/float, 1/3/4 channels), or PIL image to uint8 grayscale."""
+    if isinstance(image_input, (str, Path)):
+        path = Path(image_input)
+        if not path.is_file():
+            raise FileNotFoundError(f"Signature image not found: {path}")
+        img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    elif isinstance(image_input, np.ndarray):
+        if image_input.size == 0:
+            raise ValueError("Input image array must not be empty.")
+        arr = image_input
+        if np.issubdtype(arr.dtype, np.floating):
+            scale = 255.0 if arr.max() <= 1.0 and arr.min() >= 0.0 else 1.0
+            arr = np.clip(arr * scale, 0.0, 255.0).astype(np.uint8)
+        elif arr.dtype != np.uint8:
+            arr = np.clip(arr, 0, 255).astype(np.uint8)
+
+        if arr.ndim == 2:
+            img = arr.copy()
+        elif arr.ndim == 3 and arr.shape[2] == 1:
+            img = arr[:, :, 0].copy()
+        elif arr.ndim == 3 and arr.shape[2] == 3:
+            img = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)
+        elif arr.ndim == 3 and arr.shape[2] == 4:
+            img = cv2.cvtColor(arr, cv2.COLOR_BGRA2GRAY)
+        else:
+            raise ValueError(f"Unsupported image array shape: {arr.shape}")
+    elif hasattr(image_input, "convert"):  # PIL Image
+        img = np.array(image_input.convert("L"), dtype=np.uint8)
+    else:
+        raise ValueError(f"Unsupported image input type: {type(image_input)}")
+
+    if img is None or img.size == 0:
+        raise ValueError("Failed to load image for multi-view processing.")
+    return img
 
 
 class MultiViewSignaturePreprocessor:
@@ -24,6 +65,10 @@ class MultiViewSignaturePreprocessor:
         mode: Literal["single_view", "two_view", "three_view"] = "three_view",
         target_size: Tuple[int, int] = (224, 224)
     ):
+        if mode not in VALID_MULTIVIEW_MODES:
+            raise ValueError(f"Unsupported mode {mode!r}; expected one of {sorted(VALID_MULTIVIEW_MODES)}")
+        if len(target_size) != 2 or target_size[0] <= 0 or target_size[1] <= 0:
+            raise ValueError(f"target_size must be positive (H, W), got {target_size}")
         self.mode = mode
         self.target_size = target_size
 
@@ -37,23 +82,9 @@ class MultiViewSignaturePreprocessor:
         """
         Converts file path, numpy array, or PIL image into a multi-view normalized tensor.
         """
-        if isinstance(image_input, (str, bytes)):
-            img = cv2.imread(str(image_input), cv2.IMREAD_GRAYSCALE)
-        elif isinstance(image_input, np.ndarray):
-            if len(image_input.shape) == 3:
-                img = cv2.cvtColor(image_input, cv2.COLOR_BGR2GRAY)
-            else:
-                img = image_input.copy()
-        elif hasattr(image_input, "convert"):  # PIL Image
-            img = np.array(image_input.convert("L"))
-        else:
-            raise ValueError(f"Unsupported image input type: {type(image_input)}")
-
-        if img is None:
-            raise ValueError("Failed to load image for multi-view processing.")
+        img = _load_grayscale_array(image_input)
 
         # 1. Grayscale view: Resize and normalize
-        h, w = img.shape
         target_h, target_w = self.target_size
 
         # Invert if dark signature on white paper (standardize so ink is bright, background is dark)
