@@ -16,6 +16,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ml.models.focal_loss import compute_batch_hard_triplet_loss, validate_pair_inputs
+
 
 class ForgeryAwareMetricLoss(nn.Module):
     def __init__(
@@ -29,6 +31,12 @@ class ForgeryAwareMetricLoss(nn.Module):
         gamma: float = 1.5
     ):
         super().__init__()
+        if margin_random <= 0 or margin_skilled <= 0:
+            raise ValueError(
+                f"Margins must be > 0, got margin_random={margin_random}, margin_skilled={margin_skilled}"
+            )
+        if skilled_multiplier < 0 or triplet_margin < 0 or alpha < 0 or beta < 0 or gamma < 0:
+            raise ValueError("Loss weights, triplet_margin, and gamma must be >= 0.")
         self.margin_random = margin_random
         self.margin_skilled = margin_skilled
         self.skilled_multiplier = skilled_multiplier
@@ -48,10 +56,11 @@ class ForgeryAwareMetricLoss(nn.Module):
         Args:
             emb1: Normalized embeddings (B, D)
             emb2: Normalized embeddings (B, D)
-            labels: 1 for genuine, 0 for impostor (B,)
+            labels: 1 for genuine, 0 for impostor (B,) or (B, 1)
             pair_types: List of strings: 'genuine_genuine', 'skilled_forgery', 'random_forgery'
         """
-        distances = F.pairwise_distance(emb1, emb2, p=2)
+        flat_labels = validate_pair_inputs(emb1, emb2, labels)
+        distances = F.pairwise_distance(emb1, emb2, p=2, eps=1e-9)
 
         # 1. Positive Pairs (Genuine-Genuine)
         pos_norm = torch.clamp(distances / 2.0, 0.0, 1.0)
@@ -60,11 +69,13 @@ class ForgeryAwareMetricLoss(nn.Module):
 
         # 2. Negative Pairs
         if pair_types is not None:
+            if len(pair_types) != emb1.size(0):
+                raise ValueError(
+                    f"pair_types length ({len(pair_types)}) must match batch size ({emb1.size(0)})."
+                )
             is_skilled = torch.tensor([pt == "skilled_forgery" for pt in pair_types], device=emb1.device, dtype=torch.bool)
-            is_random = torch.tensor([pt == "random_forgery" for pt in pair_types], device=emb1.device, dtype=torch.bool)
         else:
-            is_skilled = (labels == 0)
-            is_random = torch.zeros_like(is_skilled)
+            is_skilled = flat_labels <= 0.5
 
         # Skilled Negative Loss
         violating_sk = torch.clamp(self.margin_skilled - distances, min=0.0)
@@ -74,32 +85,16 @@ class ForgeryAwareMetricLoss(nn.Module):
 
         # Random Negative Loss
         violating_rnd = torch.clamp(self.margin_random - distances, min=0.0)
-        hard_rnd = torch.clamp(violating_rnd / self.margin_random, 0.0, 1.0)
         rnd_loss = 0.5 * torch.pow(violating_rnd, 2)
 
         neg_loss = torch.where(is_skilled, sk_loss, rnd_loss)
 
-        loss_contrastive = labels * pos_loss + (1.0 - labels) * neg_loss
+        loss_contrastive = flat_labels * pos_loss + (1.0 - flat_labels) * neg_loss
 
-        # 3. Batch Hardest Triplet Loss
-        all_embeddings = torch.cat([emb1, emb2], dim=0)
-        batch_size = emb1.size(0)
-        pair_ids = torch.arange(batch_size, device=emb1.device)
-        sample_ids = torch.cat([pair_ids, pair_ids], dim=0)
-
-        dist_matrix = torch.cdist(all_embeddings, all_embeddings, p=2)
-        pos_mask = (sample_ids.unsqueeze(1) == sample_ids.unsqueeze(0)).fill_diagonal_(False)
-        neg_mask = (sample_ids.unsqueeze(1) != sample_ids.unsqueeze(0))
-
-        pos_dists = dist_matrix.clone()
-        pos_dists[~pos_mask] = -1.0
-        hardest_pos, _ = pos_dists.max(dim=1)
-
-        neg_dists = dist_matrix.clone()
-        neg_dists[~neg_mask] = 1e6
-        hardest_neg, _ = neg_dists.min(dim=1)
-
-        triplet_loss = F.relu(hardest_pos - hardest_neg + self.triplet_margin).mean()
+        # 3. Genuine-anchored Hard Negative Triplet Loss
+        triplet_loss = compute_batch_hard_triplet_loss(
+            emb1, emb2, flat_labels, self.triplet_margin
+        )
 
         total_loss = self.alpha * loss_contrastive.mean() + self.beta * triplet_loss
         return total_loss
